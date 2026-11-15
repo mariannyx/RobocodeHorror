@@ -1,4 +1,4 @@
-
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -6,7 +6,6 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(CapsuleCollider))]
 public class PlayerController : MonoBehaviour
 {
-
     public Camera PlayerCamera { get; private set;}
 
     private CapsuleCollider _collider;
@@ -20,6 +19,7 @@ public class PlayerController : MonoBehaviour
     private InputAction _move;
     private InputAction _aim;
     private InputAction _crouch;
+    private InputAction _interact;
 
     private int _raycastIgnoreLayers;
 
@@ -33,9 +33,16 @@ public class PlayerController : MonoBehaviour
 
     private bool _isAiming;
 
+    private bool _inMenu;
+
+    public bool RotateCam { get; set; } = true;
+    public bool CanMove { get; set; } = true;
+
     private Vector2 _moveDir;
 
     private Vector3 _3DMoveDir;
+
+    private Canvas _inWorldMenu;
 
     private Rigidbody _rb;
 
@@ -49,18 +56,23 @@ public class PlayerController : MonoBehaviour
         _move = _playerInput.FindAction("Move");
         _aim = _playerInput.FindAction("Aim");
         _crouch = _playerInput.FindAction("Crouch");
+        _interact = _playerInput.FindAction("Interact");
 
         _raycastIgnoreLayers = LayerMask.GetMask("Player", "IgnoreRaycast");
 
         _rb = GetComponent<Rigidbody>();
         _collider = GetComponent<CapsuleCollider>();
 
-        PlayerCamera.transform.SetPositionAndRotation(_defaultCamTr.position, _defaultCamTr.rotation);
+        if (_defaultCamTr != null)
+            PlayerCamera.transform.SetPositionAndRotation(_defaultCamTr.position, _defaultCamTr.rotation);
+        else
+            Debug.LogWarning("Дефолтна позиція камери пуста!");
+        
+        
 
         _currentCamTr = _defaultCamTr;
 
         _moveSpeed = _moveSpeedDefault;
-
     }
 
     private void Update()
@@ -106,11 +118,16 @@ public class PlayerController : MonoBehaviour
             Crouch();
 
 
-        Move();
-
-        CameraRotation();
+        if (RotateCam)
+            CameraRotation();
 
         SpeedChanger();
+    }
+
+    private void FixedUpdate()
+    {
+        if (CanMove)
+            Move();
     }
 
     private void Crouch()
@@ -185,7 +202,7 @@ public class PlayerController : MonoBehaviour
             }
         }
 
-        _rb.AddForce(Time.deltaTime * _moveSpeed * _3DMoveDir.normalized, ForceMode.VelocityChange);
+        _rb.AddForce(Time.deltaTime * _moveSpeed * _3DMoveDir.normalized, ForceMode.Impulse);
     }
 
     private void CameraRotation()
@@ -220,9 +237,55 @@ public class PlayerController : MonoBehaviour
                 _currentCamTr = tr;
 
                 _isInCamChangeTrigger = true;
+
+                RotateCam = trigger.RotateCamera;
             }
 
             
+        }
+    }
+
+    private void OnTriggerStay(Collider other)
+    {
+        if (other.CompareTag("MenuInteractable") && _interact.WasPressedThisFrame() && !_inMenu)
+        {
+            other.TryGetComponent(out MenuEnterTrigger trigger);
+
+            if(trigger != null)
+            {
+                _inWorldMenu = trigger.EnableCanvas();
+                PlayerCamera.transform.SetPositionAndRotation(trigger.AssociatedCameraPosition.position, trigger.AssociatedCameraPosition.rotation);
+                _inMenu = true;
+                RotateCam = false;
+                CanMove = false;
+
+                
+
+                foreach (Renderer renderer in gameObject.GetComponentsInChildren<Renderer>())
+                {
+                    renderer.enabled = false;
+                }
+            }
+        }
+    }
+
+    public void ExitMenuPublic(float waitTime)
+    {
+        StartCoroutine(ExitMenu(waitTime));
+    }
+
+    IEnumerator ExitMenu(float waitTime)
+    {
+        yield return new WaitForSeconds(0.3f);
+        PlayerCamera.transform.SetPositionAndRotation(_currentCamTr.position, _currentCamTr.rotation);
+        _inMenu = false;
+        RotateCam = true;
+        CanMove = true;
+        _inWorldMenu.gameObject.SetActive(false);
+
+        foreach (Renderer renderer in gameObject.GetComponentsInChildren<Renderer>())
+        {
+            renderer.enabled = true;
         }
     }
 }
